@@ -1,7 +1,11 @@
 # datetime, timedelta, timezone: 90 din pehle ki date nikalne ke liye (structuring check ke liye)
 from datetime import datetime, timedelta, timezone
+# io: uploaded CSV file ke raw bytes ko file-like stream mein badalne ke liye (taaki Pandas padh sake)
+import io
 # uuid: har transaction (TXN-...) aur alert (ALT-...) ke liye unique ID banane ke liye
 import uuid
+# UploadFile: FastAPI mein multipart file upload receive karne ke liye
+from fastapi import UploadFile
 # func: SQL ke COUNT() aur SUM() functions chalane ke liye; select: SQL SELECT query banane ke liye
 from sqlalchemy import func, select
 # AsyncSession: Neon Postgres ke saath async DB operations karne ke liye
@@ -12,8 +16,8 @@ from app.ml.scorer import score_transaction
 # Neon Postgres ki 3 SQL tables import ki
 from app.models.sql_models import Alert, Customer, Transaction
 # Pydantic schemas jo API input/output validate karte hain
-from app.validator_schema.transactions import ScoreOut, TransactionIn
-
+from app.validator_schema.transactions import ScoreOut, TransactionIn, BatchScoreOut
+import pandas as pd
 # Agar final risk_score >= 0.75 ho toh transaction flag hogi aur Alert banega
 RISK_THRESHOLD = 0.75
 # Pichle 90 din ki transaction history check karenge structuring pakadne ke liye
@@ -31,6 +35,7 @@ FATF_GREY_LIST = {
 async def process_transaction_score(payload: TransactionIn, db: AsyncSession) -> ScoreOut:
     # 1. Check karo customer Neon ke `customers` table mein pehle se hai ya nahi
     res = await db.execute(select(Customer).where(Customer.customer_id == payload.customer_id))
+    # scalar_one_or_none(): agar 1 row mili toh seedha Customer object dega, 0 rows par None dega (crash nahi hoga)
     customer = res.scalar_one_or_none()
     # Agar naya customer hai toh pehle default Customer row add karo (taaki Foreign Key error na aaye)
     if not customer:
@@ -115,3 +120,36 @@ async def get_recent_alerts(db: AsyncSession):
     """Frontend Live Feed ke liye latest 50 alerts descending order mein return karta hai."""
     res = await db.execute(select(Alert).order_by(Alert.created_at.desc()).limit(50))
     return res.scalars().all()
+
+
+
+async def process_batch_csv(file: UploadFile, db: AsyncSession) -> BatchScoreOut:
+    # 1. Uploaded CSV ke bytes async read karke Pandas DataFrame mein load karo
+    # io.BytesIO(contents): memory ke bytes ko ek virtual CSV file jaisa banata hai
+    contents = await file.read()
+    df = pd.read_csv(io.BytesIO(contents))
+
+    flagged_list: list[ScoreOut] = []
+    # 2. df.iterrows(): har step par 2 cheezein deta hai -> (index, row_data), jaise (0, Row_0_Data)
+    # `_` (underscore) ka matlab: index (0, 1, 2...) humein nahi chahiye toh ignore karo, sirf `row` use karo
+    for _, row in df.iterrows():
+        payload = TransactionIn(
+            customer_id=str(row["customer_id"]),
+            amount=float(row["amount"]),
+            txn_type=str(row["txn_type"]),
+            old_balance_orig=float(row["old_balance_orig"]),
+            new_balance_orig=float(row["new_balance_orig"]),
+            old_balance_dest=float(row["old_balance_dest"]),
+            new_balance_dest=float(row["new_balance_dest"]),
+        )
+        # Existing single-transaction scorer + Neon save logic reuse kar rahe hain
+        result = await process_transaction_score(payload, db)
+        if result.is_flagged:
+            flagged_list.append(result)
+
+    # 3. Total kitni rows process huin aur unme se kitni flag huin, uska summary return karo
+    return BatchScoreOut(
+        total_processed=len(df),
+        flagged_count=len(flagged_list),
+        flagged_transactions=flagged_list,
+    )

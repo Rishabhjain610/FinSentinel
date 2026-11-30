@@ -22,3 +22,8 @@ class ScoreOut(BaseModel):
     is_flagged:bool=Field(...,description="True if the transaction is flagged as suspicious")
     top_drivers:list[ShapDriver]=Field(...,description="Top 3 SHAP drivers contributing to the risk score")
     alert_id:str|None=Field(None,description="Alert ID if the transaction is flagged, else None")
+    
+class BatchScoreOut(BaseModel):
+    total_processed:int=Field(...,description="Total number of transactions processed in the batch")
+    flagged_count:int=Field(...,description="Number of transactions flagged as suspicious in the batch")
+    flagged_transactions:list[ScoreOut]=Field(...,description="List of flagged transactions with their details")

@@ -57,14 +57,13 @@ def score_transaction(txn: dict) -> tuple[float, list[dict]]:
     #     Example: ₹1,60,000 mein se ₹1,50,000 bheje -> amount_to_balance_ratio ki value = 0.9375
     # - "impact" (shap_vals[i]): SHAP TreeExplainer batata hai is feature ne risk score ko kitna upar (+) ya neeche (-) push kiya
     #     Example: balance_drain_pct = 0.9375 -> impact = +2.45 (risk badhaya), PAYMENT hota toh impact = -1.50 (risk kam kiya)
-    drivers = [
-        {
+    drivers = []
+    for i, col in enumerate(feature):
+        drivers.append({
             "feature": col,
             "impact": round(float(shap_vals[i]), 4),
             "value": round(float(x.iloc[0][col]), 4),
-        }
-        for i, col in enumerate(feature)
-    ]
+        })
 
     # abs(d["impact"]) ke hisaab se descending sort karke top 3 sabse bade reasons nikalte hain [:3]
     top_3 = sorted(drivers, key=lambda d: abs(d["impact"]), reverse=True)[:3]
