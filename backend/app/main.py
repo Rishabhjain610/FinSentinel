@@ -8,6 +8,7 @@ from app.core.database import Base, engine, get_qdrant_client
 from app.models import sql_models  # noqa: F401  # Zaroori: models import karne se hi Base ko tables pata chalte hain
 from app.api.v1.transactions import router as transactions_router
 from app.api.v1.policies import router as policies_router
+from app.api.v1.investigations import router as investigations_router
 
 # Lifespan: server start aur stop hone par chalne wala code
 @asynccontextmanager
@@ -42,3 +43,4 @@ async def root():
 
 app.include_router(transactions_router, prefix="/api/v1")
 app.include_router(policies_router, prefix="/api/v1")
+app.include_router(investigations_router, prefix="/api/v1")

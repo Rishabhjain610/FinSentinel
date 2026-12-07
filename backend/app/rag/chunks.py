@@ -1,7 +1,7 @@
 # re: Regex library — PDF text mein "Section 12" ya "Chapter IV" jaisi headings dhundhne ke liye
 import re
 # fitz (PyMuPDF): PDF file ke bytes ko khol kar har page ka text padhne ke liye
-import fitz
+import pymupdf as fitz
 # RecursiveCharacterTextSplitter: text ko paragraph/sentence boundary par smart chunks mein todne ke liye (beech word se nahi todta)
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 

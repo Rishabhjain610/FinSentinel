@@ -8,6 +8,10 @@ class TransactionIn(BaseModel):
     new_balance_orig:float=Field(...,description="New balance of the origin account",ge=0)
     old_balance_dest:float=Field(...,description="Old balance of the destination account",ge=0)
     new_balance_dest:float=Field(...,description="New balance of the destination account",ge=0)
+    country: str | None = Field(None, description="Optional 2-letter ISO country code for FATF screening")
+    declared_income: float | None = Field(None, ge=0, description="Optional customer monthly/declared income")
+    account_age_days: int | None = Field(None, ge=0, description="Optional customer account age in days")
+    kyc_tier: str | None = Field(None, description="Optional customer KYC tier (TIER_1, TIER_2, TIER_3)")
     
     
 class ShapDriver(BaseModel):

@@ -17,3 +17,5 @@ rank-bm25>=0.2.2                  # Keyword search (BM25) ke liye
 sentence-transformers>=3.2.0      # Embeddings aur reranking ke liye
 langgraph>=0.2.45                 # 3-node AI agent workflow ke liye
 langchain-core>=0.3.15            # LLM tools aur structured output ke liye
+langchain-text-splitters>=0.3.0   # PDF text smart chunks mein todne ke liye
+langchain-groq>=0.2.0             # Groq LLM (Llama 3.3 70B) chalane ke liye

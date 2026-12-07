@@ -15,4 +15,19 @@ class SARReport(BaseModel):
     cited_claims:list[CitedClaim]=Field(...,description="List of cited claims supporting the SAR report")
     recommended_action:Literal["ESCALATE","DISMISS"]=Field(...,description="Recommended action based on the investigation")
     confidence:float=Field(...,ge=0.0,le=1.0,description="Confidence level of the SAR report (0.0 to 1.0)")
+
+
+class ChatIn(BaseModel):
+    question: str = Field(..., min_length=1, description="Analyst follow-up question")
+
+
+class ResolveIn(BaseModel):
+    status: Literal["ESCALATED", "DISMISSED"] = Field(..., description="Final analyst decision")
+    analyst_notes: str = Field("", description="Optional notes from analyst")
     
+class ChatIn(BaseModel):
+    question:str=Field(...,min_length=1,description="Analyst follow-up question for the investigation")
+    
+class ResolveIn(BaseModel):
+    status:Literal["ESCALATED","DISMISSED"]
+    analyst_notes:str=""

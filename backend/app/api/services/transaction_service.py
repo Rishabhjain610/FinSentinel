@@ -39,42 +39,98 @@ async def process_transaction_score(payload: TransactionIn, db: AsyncSession) ->
     customer = res.scalar_one_or_none()
     # Agar naya customer hai toh pehle default Customer row add karo (taaki Foreign Key error na aaye)
     if not customer:
-        customer = Customer(customer_id=payload.customer_id, name=f"Customer {payload.customer_id}")
+        customer = Customer(
+            customer_id=payload.customer_id,
+            name=f"Customer {payload.customer_id}",
+            country=payload.country.strip().upper() if payload.country else "IN",
+            declared_income=payload.declared_income if payload.declared_income is not None else 0.0,
+            account_age_days=payload.account_age_days if payload.account_age_days is not None else 30,
+            kyc_tier=payload.kyc_tier.strip().upper() if payload.kyc_tier else "TIER_1",
+        )
         db.add(customer)
         # flush(): bina commit kiye DB ko row bhejta hai taaki aage ki queries aur FK checks pass ho sakein
         await db.flush()
+    else:
+        if payload.country:
+            customer.country = payload.country.strip().upper()
+        if payload.declared_income is not None:
+            customer.declared_income = payload.declared_income
+        if payload.account_age_days is not None:
+            customer.account_age_days = payload.account_age_days
+        if payload.kyc_tier:
+            customer.kyc_tier = payload.kyc_tier.strip().upper()
 
     # 2. XGBoost + SHAP model se base risk_score aur top 3 SHAP drivers nikalo
     # payload.model_dump(): Pydantic object (TransactionIn) ko plain Python dict mein badalta hai taaki scorer.py txn["amount"] read kar sake
     risk_score, top_3 = score_transaction(payload.model_dump())
 
     # 3. FATF Black / Grey List country check:
-    # Agar customer high-risk country se hai toh ML score kam hone par bhi risk boost karo
     if customer.country in FATF_BLACK_LIST:
-        risk_score = max(risk_score, 0.90)  # Blacklist -> seedha 0.90+ (auto-flag)
+        risk_score = max(risk_score, 0.90)  # Blacklist -> auto-flag
     elif customer.country in FATF_GREY_LIST:
-        risk_score = max(risk_score, 0.50)  # Grey list -> kam se kam 0.50 medium risk
+        risk_score = max(risk_score, 0.55)  # Greylist -> elevated monitoring
 
-    # 4. 90-day Structuring / Smurfing Check:
-    # Pichle 90 din mein is customer ne kitne TRANSFER/CASH_OUT kiye aur total kitna paisa nikala
-    since = datetime.now(timezone.utc) - timedelta(days=LOOKBACK_DAYS)
-    hist = await db.execute(
+    # 4. Multi-Factor AML Rules (Velocity + Near-Threshold + Income Mismatch + Mule Account + KYC Tier):
+    now = datetime.now(timezone.utc)
+    since_24h = now - timedelta(hours=24)
+    since_90d = now - timedelta(days=LOOKBACK_DAYS)
+
+    # 4a. 24-hour near-threshold (Rs 35,000 - 49,999) structuring check (evading Rs 50k RBI limit)
+    near_res = await db.execute(
+        select(func.count(Transaction.txn_id)).where(
+            Transaction.customer_id == payload.customer_id,
+            Transaction.timestamp >= since_24h,
+            Transaction.txn_type.in_(["TRANSFER", "CASH_OUT"]),
+            Transaction.amount >= 35000,
+            Transaction.amount < 50000,
+        )
+    )
+    near_24h_count = near_res.scalar_one()
+    if (
+        payload.txn_type in ("TRANSFER", "CASH_OUT")
+        and 35000 <= payload.amount < 50000
+        and near_24h_count >= 2
+    ):
+        risk_score = max(risk_score, 0.85)
+
+    # 4b. 24-hour high-velocity burst (>= 3 prior outflows & >= Rs 1,00,000 total in 24h)
+    vel_res = await db.execute(
         select(
-            func.count(Transaction.txn_id),                # Kitni baar paisa nikala
-            func.coalesce(func.sum(Transaction.amount), 0.0),  # Total amount (coalesce: agar koi row na ho toh None ki jagah 0.0 de)
+            func.count(Transaction.txn_id),
+            func.coalesce(func.sum(Transaction.amount), 0.0),
         ).where(
             Transaction.customer_id == payload.customer_id,
-            Transaction.timestamp >= since,
+            Transaction.timestamp >= since_24h,
             Transaction.txn_type.in_(["TRANSFER", "CASH_OUT"]),
         )
     )
-    # hist.one(): aggregate query (COUNT, SUM) hamesha exact 1 row return karti hai jaise (2, 30000.0)
-    # Us 1 row ko unpack karke past_count aur past_sum variables mein nikal liya (scalar_one sirf 1 column ke liye hota hai, .one() 2+ columns ke liye)
-    past_count, past_sum = hist.one()
+    count_24h, sum_24h = vel_res.one()
+    if payload.txn_type in ("TRANSFER", "CASH_OUT") and count_24h >= 3 and (sum_24h + payload.amount) >= 100000:
+        risk_score = max(risk_score, 0.82)
 
-    # Example: Customer ne pehle 2 baar 15,000 nikala (past_count=2, past_sum=30,000) aur ab 3rd baar 15,000 nikal raha hai -> total 45,000 -> Flag!
-    if payload.txn_type in ("TRANSFER", "CASH_OUT") and past_count >= 2 and (past_sum + payload.amount) >= 45000:
+    # 4c. 90-day Income-to-Volume mismatch (> 3x declared_income & >= Rs 1,00,000)
+    vol_90_res = await db.execute(
+        select(func.coalesce(func.sum(Transaction.amount), 0.0)).where(
+            Transaction.customer_id == payload.customer_id,
+            Transaction.timestamp >= since_90d,
+            Transaction.txn_type.in_(["TRANSFER", "CASH_OUT"]),
+        )
+    )
+    sum_90d = vol_90_res.scalar_one()
+    if (
+        customer.declared_income > 0
+        and payload.txn_type in ("TRANSFER", "CASH_OUT")
+        and (sum_90d + payload.amount) > (3.0 * customer.declared_income)
+        and (sum_90d + payload.amount) >= 100000
+    ):
         risk_score = max(risk_score, 0.80)
+
+    # 4d. New / Mule account (< 30 days) or TIER_1 KYC moving >= Rs 1,00,000
+    if payload.txn_type in ("TRANSFER", "CASH_OUT") and payload.amount >= 100000:
+        if customer.account_age_days < 30:
+            risk_score = max(risk_score, 0.78)
+        elif customer.kyc_tier == "TIER_1":
+            risk_score = max(risk_score, 0.76)
 
     # Final decision: 0.75 ya usse upar -> suspicious flag
     is_flagged = risk_score >= RISK_THRESHOLD
@@ -96,6 +152,8 @@ async def process_transaction_score(payload: TransactionIn, db: AsyncSession) ->
             shap_drivers=top_3,
         )
     )
+    # flush(): pehle Transaction Neon mein insert ho jaaye, tabhi Alert ka Foreign Key (txn_id) pass hoga
+    await db.flush()
 
     # 6. Agar transaction flag hui toh `alerts` table mein ek OPEN alert bhi banao (LangGraph agent baad mein isko investigate karega)
     alert_id = None
@@ -129,18 +187,54 @@ async def process_batch_csv(file: UploadFile, db: AsyncSession) -> BatchScoreOut
     contents = await file.read()
     df = pd.read_csv(io.BytesIO(contents))
 
+    # Empty trailing rows (e.g. Excel/Sheets saved blank comma rows) ko skip karo
+    required_cols = [
+        "customer_id",
+        "amount",
+        "txn_type",
+        "old_balance_orig",
+        "new_balance_orig",
+        "old_balance_dest",
+        "new_balance_dest",
+    ]
+    df = df.dropna(subset=required_cols)
+
     flagged_list: list[ScoreOut] = []
     # 2. df.iterrows(): har step par 2 cheezein deta hai -> (index, row_data), jaise (0, Row_0_Data)
     # `_` (underscore) ka matlab: index (0, 1, 2...) humein nahi chahiye toh ignore karo, sirf `row` use karo
     for _, row in df.iterrows():
+        row_country = (
+            str(row["country"]).strip().upper()
+            if "country" in df.columns and pd.notna(row["country"]) and str(row["country"]).strip()
+            else None
+        )
+        row_income = (
+            float(row["declared_income"])
+            if "declared_income" in df.columns and pd.notna(row["declared_income"])
+            else None
+        )
+        row_age = (
+            int(row["account_age_days"])
+            if "account_age_days" in df.columns and pd.notna(row["account_age_days"])
+            else None
+        )
+        row_tier = (
+            str(row["kyc_tier"]).strip().upper()
+            if "kyc_tier" in df.columns and pd.notna(row["kyc_tier"]) and str(row["kyc_tier"]).strip()
+            else None
+        )
         payload = TransactionIn(
-            customer_id=str(row["customer_id"]),
+            customer_id=str(row["customer_id"]).strip(),
             amount=float(row["amount"]),
-            txn_type=str(row["txn_type"]),
+            txn_type=str(row["txn_type"]).strip(),
             old_balance_orig=float(row["old_balance_orig"]),
             new_balance_orig=float(row["new_balance_orig"]),
             old_balance_dest=float(row["old_balance_dest"]),
             new_balance_dest=float(row["new_balance_dest"]),
+            country=row_country,
+            declared_income=row_income,
+            account_age_days=row_age,
+            kyc_tier=row_tier,
         )
         # Existing single-transaction scorer + Neon save logic reuse kar rahe hain
         result = await process_transaction_score(payload, db)

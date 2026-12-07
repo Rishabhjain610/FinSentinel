@@ -5,9 +5,9 @@ router = APIRouter(prefix="/policies", tags=["Policies"])
 
 
 @router.post("/upload")
-async def upload_policies(files: list[UploadFile] = File(...)):
-    """RBI KYC/AML PDFs upload karke Qdrant mein index karta hai."""
-    return await upload_policy_pdfs(files)
+async def upload_policies(file: UploadFile = File(...)):
+    """RBI KYC/AML PDF upload karke Qdrant mein index karta hai."""
+    return await upload_policy_pdfs([file])
 
 
 @router.get("/search")

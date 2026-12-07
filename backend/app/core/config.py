@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     QDRANT_API:str
     QDRANT_URL:str
     QDRANT_COLLECTION:str = "fin_sentiment"
+    GROQ_API: str | None = None
     
     @property
     def async_database_url(self)->str:

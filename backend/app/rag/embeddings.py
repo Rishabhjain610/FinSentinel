@@ -9,12 +9,17 @@ EMBED_MODEL = "bge-m3"
 VECTOR_SIZE = 1024
 
 
-async def embed_texts(texts: list[str]) -> list[list[float]]:
-    # Saare PDF chunks ko ek hi HTTP POST call mein Ollama ko bhej kar 1024-dim vectors nikalte hain
-    async with httpx.AsyncClient(timeout=120.0) as client:
-        res = await client.post(OLLAMA_URL, json={"model": EMBED_MODEL, "input": texts})
-        res.raise_for_status()  # Agar Ollama band ho ya error de toh turant exception raise karega
-        return res.json()["embeddings"]
+async def embed_texts(texts: list[str], batch_size: int = 32) -> list[list[float]]:
+    # Badi RBI PDF mein 400-600+ chunks hote hain — ek saath bhejne par Ollama timeout ho jaata hai!
+    # Isliye 32-32 chunks ke chhote batches mein Ollama ko bhej kar 1024-dim vectors nikalte hain
+    all_embeddings = []
+    async with httpx.AsyncClient(timeout=300.0) as client:
+        for i in range(0, len(texts), batch_size):
+            batch = texts[i : i + batch_size]
+            res = await client.post(OLLAMA_URL, json={"model": EMBED_MODEL, "input": batch})
+            res.raise_for_status()
+            all_embeddings.extend(res.json()["embeddings"])
+    return all_embeddings
 
 
 async def embed_query(query: str) -> list[float]:

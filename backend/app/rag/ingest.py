@@ -47,6 +47,8 @@ async def ingest_pdf_to_qdrant(pdf_bytes: bytes, doc_name: str, qdrant: AsyncQdr
     for i in range(len(chunks)):
         points.append(PointStruct(id=str(uuid.uuid4()), vector=vectors[i], payload=chunks[i]))
 
-    # 5. Saare points Qdrant Cloud mein upload (upsert = insert or update) karo aur count return karo
-    await qdrant.upsert(collection_name=settings.QDRANT_COLLECTION, points=points)
+    # 5. Saare points 100-100 ke batches mein Qdrant Cloud mein upload karo (taaki badi PDF par network timeout na ho)
+    batch_size = 100
+    for i in range(0, len(points), batch_size):
+        await qdrant.upsert(collection_name=settings.QDRANT_COLLECTION, points=points[i : i + batch_size])
     return len(points)
