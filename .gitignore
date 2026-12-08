@@ -1,5 +1,6 @@
 # Large datasets (PaySim CSV, etc.)
 *.csv
+!data/sample_fatf_test.csv
 
 # Environment secrets
 .env
