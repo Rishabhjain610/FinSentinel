@@ -30,7 +30,7 @@ app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
 # CORS Middleware: React (localhost:5173) ko FastAPI (localhost:8000) call karne ki permission deta hai
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=[o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

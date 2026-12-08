@@ -7,8 +7,8 @@ const Login = () => {
   const { loginAnalyst } = useContext(ServerDataContext);
   const navigate = useNavigate();
 
-  const [email, setEmail] = useState("analyst@finsentinel.in");
-  const [password, setPassword] = useState("sentinel@2026");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
   const handleSubmit = (e) => {
