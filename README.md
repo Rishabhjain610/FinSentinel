@@ -2,6 +2,10 @@
 
 FinSentinel is an end-to-end Anti-Money Laundering (AML) & Financial Crime Investigation platform combining **calibrated XGBoost + SHAP explainability**, a **Multi-Factor AML Rule Engine**, **Hybrid Policy RAG** (`bge-m3` Dense + BM25 + RRF + Cross-Encoder + `qwen/qwen3.8-27b`), **Neon PostgreSQL**, a **3-Node LangGraph Compliance Agent** with Human-in-the-Loop (HITL) verification, and a **React Compliance Workstation** with **pdfmake** SAR export.
 
+| ML Test ROC-AUC | ML Fraud Recall | ML Accuracy | RAG Recall@5 | RAG MRR | Context Recall | Answer Relevancy | Answer Correctness |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **0.9996** | **99.76%** | **99.9781%** | **100.0%** | **0.981** | **1.000** | **0.895** | **0.850** |
+
 ---
 
 ## Live Demo
@@ -51,6 +55,13 @@ Trained on the full **PaySim** dataset (`6,362,620` transactions, `8,213` fraud 
 | **Confusion Matrix** | `TN=1,270,606` \| `FP=275` \| `FN=4` \| `TP=1,639` |
 | **Serialized Artifact** | `163 KB` (`aml_xgb_model.joblib`) |
 
+**Holdout Confusion Matrix (`1,272,524` transactions @ `0.50` threshold):**
+
+| | Predicted Legitimate (`0`) | Predicted Fraud (`1`) |
+| :--- | :---: | :---: |
+| **Actual Legitimate (`0`)** | `1,270,606` (TN) | `275` (FP) |
+| **Actual Fraud (`1`)** | `4` (FN) | `1,639` (TP) |
+
 ### 2. Batch CSV Scoring Test (`data/sample_batch_test.csv`)
 | Metric | Observed Result |
 | :--- | :--- |
@@ -86,11 +97,20 @@ Evaluated with Groq `openai/gpt-oss-20b` (`json_mode` LLM-as-a-Judge) over the 2
 
 ## How Each Metric Is Measured & What It Means
 
-1. **ROC-AUC & PR-AUC (`evals/ml_eval.py`):** ROC-AUC measures fraud vs. legitimate separation (`0.9996`); PR-AUC (`0.9776`) measures precision-recall trade-off under heavy class imbalance (`0.13%` fraud).
-2. **Recall@5 / Hit@5 (`evals/rag_eval.py`):** Percentage of queries where at least one relevant RBI/PMLA rule appears in the top-5 retrieved chunks.
-3. **Precision@5 (`evals/rag_eval.py`):** Out of the 5 chunks returned per query, the proportion that are actually relevant (`0.93` = ~4.65 / 5 chunks on-topic).
-4. **MRR & NDCG@5 (`evals/rag_eval.py`):** MRR (`0.981`) measures how high the *first* relevant chunk ranks (`1.0` = always #1); NDCG@5 (`0.979`) scores the ranking order of *all* relevant chunks in top-5.
-5. **Faithfulness, Answer Relevancy & Answer Correctness (`evals/rag_eval.py`):** Automated LLM-as-a-Judge (`JudgeScores` Pydantic schema) scoring generated answers `0.0–1.0` against retrieved context and human-written gold compliance verdicts.
+### ML Risk Scorer (`evals/ml_eval.py`)
+1. **Test Accuracy (`99.9781%`):** Overall percentage of correct predictions across all `1,272,524` unseen PaySim transactions.
+2. **Fraud Recall (`99.76%`):** Out of `1,643` actual fraud cases, the model caught **`1,639`** and missed only **`4`** (`TP / (TP + FN)`). High recall is critical in AML so illicit transfers do not slip through.
+3. **Fraud Precision (`85.63%`):** Out of all flagged alerts (`1,639 + 275`), `85.63%` were true fraud (`TP / (TP + FP)`), keeping false-positive analyst fatigue low (`275` false alarms out of `1.27M` legitimate transactions).
+4. **Fraud F1-Score (`92.16%`):** Harmonic mean of Precision and Recall (`2 × P × R / (P + R)`).
+5. **ROC-AUC (`0.9996`) & PR-AUC (`0.9776`):** ROC-AUC measures fraud vs. legitimate separation; PR-AUC measures precision-recall trade-off under extreme class imbalance (`0.13%` fraud).
+
+### Hybrid Policy RAG & LLM Evaluation (`evals/rag_eval.py`)
+6. **Recall@5 / Hit@5 (`100.0%`):** Percentage of queries where at least one relevant RBI/PMLA rule appears in the top-5 retrieved chunks.
+7. **Precision@5 (`93.0%`):** Out of the 5 chunks returned per query, the proportion that are actually relevant (`~4.65 / 5` chunks on-topic).
+8. **MRR (`0.981`) & NDCG@5 (`0.979`):** MRR measures how high the *first* relevant chunk ranks (`1.0` = always #1); NDCG@5 scores the ranking order of *all* relevant chunks in the top-5.
+9. **Metadata / Section Integrity (`100.0%`):** Percentage of retrieved chunks preserving valid `section` and `text` fields for verifiable `[Section]` citations.
+10. **Context Precision (`0.890`) & Context Recall (`1.000`):** Signal-to-noise ratio in top-5 context and coverage of required compliance rules across the 20-query Golden AML set.
+11. **Faithfulness (`0.891`), Answer Relevancy (`0.895`) & Answer Correctness (`0.850`):** Automated LLM-as-a-Judge (`JudgeScores` Pydantic schema via `openai/gpt-oss-20b`) scoring generated answers `0.0–1.0` for zero hallucination, directness, and regulatory verdict match against human-written gold compliance answers.
 
 ---
 
