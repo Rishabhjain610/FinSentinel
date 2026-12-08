@@ -1,16 +1,12 @@
 # FinSentinel — Explainable AML Risk Scoring & Cited SAR Investigation Platform
 
+https://github.com/user-attachments/assets/04eab792-2762-473a-a1d9-462920cc14db
+
 FinSentinel is an end-to-end Anti-Money Laundering (AML) & Financial Crime Investigation platform combining **calibrated XGBoost + SHAP explainability**, a **Multi-Factor AML Rule Engine**, **Hybrid Policy RAG** (`bge-m3` Dense + BM25 + RRF + Cross-Encoder + `qwen/qwen3.8-27b`), **Neon PostgreSQL**, a **3-Node LangGraph Compliance Agent** with Human-in-the-Loop (HITL) verification, and a **React Compliance Workstation** with **pdfmake** SAR export.
 
 | ML Test ROC-AUC | ML Fraud Recall | ML Accuracy | RAG Recall@5 | RAG MRR | Context Recall | Answer Relevancy | Answer Correctness |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **0.9996** | **99.76%** | **99.9781%** | **100.0%** | **0.981** | **1.000** | **0.895** | **0.850** |
-
----
-
-## Live Demo
-
-https://github.com/user-attachments/assets/04eab792-2762-473a-a1d9-462920cc14db
 
 ---
 
