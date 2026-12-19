@@ -9,6 +9,12 @@ from app.models import sql_models  # noqa: F401  # Zaroori: models import karne 
 from app.api.v1.transactions import router as transactions_router
 from app.api.v1.policies import router as policies_router
 from app.api.v1.investigations import router as investigations_router
+from prometheus_fastapi_instrumentator import Instrumentator
+
+# Initialize the Instrumentator
+instrumentator = Instrumentator()
+
+# Add the Instrumentator to the FastAPI app
 
 # Lifespan: server start aur stop hone par chalne wala code
 @asynccontextmanager
@@ -26,6 +32,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
+instrumentator.instrument(app).expose(app)
 
 # CORS Middleware: React (localhost:5173) ko FastAPI (localhost:8000) call karne ki permission deta hai
 app.add_middleware(

@@ -1,5 +1,6 @@
 fastapi>=0.115.0                  # API routes banane ke liye
 uvicorn[standard]>=0.32.0         # FastAPI server chalane ke liye
+prometheus-fastapi-instrumentator>=7.0.0  # /metrics endpoint (Prometheus) ke liye
 pydantic-settings>=2.6.0          # .env config load karne ke liye
 python-dotenv>=1.0.1              # .env file read karne ke liye
 sqlalchemy[asyncio]>=2.0.36       # Neon Postgres ORM queries ke liye

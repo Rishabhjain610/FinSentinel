@@ -1,0 +1,86 @@
+# Workflow ka naam jo GitHub Actions tab mein dikhega
+name: FinSentinel CI/CD
+
+# Triggers: yeh pipeline kab automatically chalegi
+on:
+  # Jab bhi main branch par code git push hoga
+  push:
+    branches: [main]
+  # Jab bhi main branch ke liye koi Pull Request open ya update hogi
+  pull_request:
+    branches: [main]
+
+# Yahan saare parallel ya sequential jobs define hote hain
+jobs:
+  # Job 1: Frontend React/Vite build test karne ke liye
+  frontend:
+    # GitHub ke free cloud Ubuntu Linux machine par chalega
+    runs-on: ubuntu-latest
+    steps:
+      # Khali Ubuntu machine mein aapke GitHub repo ka latest code download karta hai
+      - uses: actions/checkout@v4
+      # Machine mein Node.js version 20 install karta hai
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      # frontend folder mein jaakar clean packages install (npm ci) aur production build (npm run build) check karta hai
+      - run: cd frontend && npm ci && npm run build
+
+  # Job 2: Backend Python code mein koi syntax error toh nahi hai, woh check karne ke liye
+  backend:
+    # Ek alag fresh Ubuntu Linux machine par chalega (frontend ke saath parallel)
+    runs-on: ubuntu-latest
+    steps:
+      # Repo ka code Ubuntu machine par download karta hai
+      - uses: actions/checkout@v4
+      # Machine mein Python 3.12 install karta hai
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # backend/app ki saari Python files compile karke syntax errors check karta hai
+      - run: python -m compileall backend/app
+
+  # Job 3: Docker images build karna aur main branch par GHCR (GitHub Container Registry = Docker Hub jaisa GitHub ka cloud image store) mein push karna
+  docker:
+    # Tabhi chalega jab frontend aur backend dono jobs pass ho jaayein
+    needs: [frontend, backend]
+    runs-on: ubuntu-latest
+    # Permissions: code read karne aur ghcr.io packages mein Docker image upload karne ke liye
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # Repo ka code + Dockerfiles + ml_training/artifacts download karta hai
+      - uses: actions/checkout@v4
+
+      # Sirf main branch par push hone par ghcr.io mein login karta hai (PR par push nahi karta)
+      - name: Log in to GHCR
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          # Aapka GitHub username automatically leta hai
+          username: ${{ github.actor }}
+          # GitHub khud temporary secure token deta hai (alag se secret banane ki zaroorat nahi)
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Backend Docker image build karta hai aur main branch par ghcr.io par push karta hai
+      - name: Build & Push Backend Image
+        uses: docker/build-push-action@v6
+        with:
+          # Root folder (.) context rakha taaki backend/ aur ml_training/artifacts dono copy ho sakein
+          context: .
+          file: backend/Dockerfile
+          # Sirf main branch par push=true hoga; PR par sirf build test hoga
+          push: ${{ github.ref == 'refs/heads/main' }}
+          # Image ka naam: ghcr.io/<username>/finsentinel-backend:latest
+          tags: ghcr.io/${{ github.repository_owner }}/finsentinel-backend:latest
+
+      # Frontend Docker image (React + Nginx) build karta hai aur main branch par ghcr.io par push karta hai
+      - name: Build & Push Frontend Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: frontend/Dockerfile
+          push: ${{ github.ref == 'refs/heads/main' }}
+          tags: ghcr.io/${{ github.repository_owner }}/finsentinel-frontend:latest

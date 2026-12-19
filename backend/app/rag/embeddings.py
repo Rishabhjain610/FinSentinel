@@ -1,8 +1,10 @@
+import os
+
 # httpx: async HTTP calls bhejne ke liye (local Ollama server se baat karne ke liye)
 import httpx
 
-# Local Ollama server ka batch embedding endpoint
-OLLAMA_URL = "http://localhost:11434/api/embed"
+# Local Ollama server ka batch embedding endpoint (Docker mein host.docker.internal use hota hai)
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/api/embed")
 # bge-m3: strong multilingual/legal embedding model (koi search_document prefix nahi maangta)
 EMBED_MODEL = "bge-m3"
 # bge-m3 har text ko 1024 decimal numbers ke vector mein convert karta hai (Qdrant collection size isi se match hona chahiye)
