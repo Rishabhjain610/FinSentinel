@@ -53,6 +53,13 @@ jobs:
       # Repo ka code + Dockerfiles + ml_training/artifacts download karta hai
       - uses: actions/checkout@v4
 
+      # Docker Buildx setup karta hai (build-push-action v6 ke liye zaroori)
+      - uses: docker/setup-buildx-action@v3
+
+      # Docker/GHCR repository names strictly lowercase hone chahiye (e.g. Rishabhjain610 -> rishabhjain610)
+      - name: Set lowercase owner
+        run: echo "OWNER_LC=${GITHUB_REPOSITORY_OWNER,,}" >> $GITHUB_ENV
+
       # Sirf main branch par push hone par ghcr.io mein login karta hai (PR par push nahi karta)
       - name: Log in to GHCR
         if: github.ref == 'refs/heads/main'
@@ -73,8 +80,8 @@ jobs:
           file: backend/Dockerfile
           # Sirf main branch par push=true hoga; PR par sirf build test hoga
           push: ${{ github.ref == 'refs/heads/main' }}
-          # Image ka naam: ghcr.io/<username>/finsentinel-backend:latest
-          tags: ghcr.io/${{ github.repository_owner }}/finsentinel-backend:latest
+          # Image ka naam: ghcr.io/<lowercase-username>/finsentinel-backend:latest
+          tags: ghcr.io/${{ env.OWNER_LC }}/finsentinel-backend:latest
 
       # Frontend Docker image (React + Nginx) build karta hai aur main branch par ghcr.io par push karta hai
       - name: Build & Push Frontend Image
@@ -83,4 +90,4 @@ jobs:
           context: ./frontend
           file: frontend/Dockerfile
           push: ${{ github.ref == 'refs/heads/main' }}
-          tags: ghcr.io/${{ github.repository_owner }}/finsentinel-frontend:latest
+          tags: ghcr.io/${{ env.OWNER_LC }}/finsentinel-frontend:latest
